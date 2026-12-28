@@ -325,39 +325,30 @@ export async function deleteVoterPhoto(voterKey: string | number): Promise<void>
   else await idbDelete(key);
 }
 
-// Compress image to ~300x300 JPEG to keep performance fast
+// Keep enough detail for large previews, preserving the full frame without upscaling.
 export function compressImage(source: string | HTMLVideoElement | HTMLImageElement, quality = 0.8): string {
   const canvas = document.createElement('canvas');
-  const targetDim = 360;
-
-  let width = targetDim;
-  let height = targetDim;
+  const maxDimension = 1024;
+  let width: number;
+  let height: number;
 
   if (source instanceof HTMLVideoElement) {
-    const vWidth = source.videoWidth || 640;
-    const vHeight = source.videoHeight || 480;
-    // Square crop from center
-    const minDim = Math.min(vWidth, vHeight);
-    canvas.width = targetDim;
-    canvas.height = targetDim;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      const sx = (vWidth - minDim) / 2;
-      const sy = (vHeight - minDim) / 2;
-      ctx.drawImage(source, sx, sy, minDim, minDim, 0, 0, targetDim, targetDim);
-    }
+    width = source.videoWidth || 640;
+    height = source.videoHeight || 480;
   } else if (source instanceof HTMLImageElement) {
-    const minDim = Math.min(source.naturalWidth, source.naturalHeight);
-    canvas.width = targetDim;
-    canvas.height = targetDim;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      const sx = (source.naturalWidth - minDim) / 2;
-      const sy = (source.naturalHeight - minDim) / 2;
-      ctx.drawImage(source, sx, sy, minDim, minDim, 0, 0, targetDim, targetDim);
-    }
+    width = source.naturalWidth;
+    height = source.naturalHeight;
+  } else {
+    throw new Error('Please choose a loaded image or camera frame.');
   }
 
+  if (!width || !height) throw new Error('Could not read the image dimensions.');
+  const scale = Math.min(1, maxDimension / Math.max(width, height));
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Could not prepare the image.');
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL('image/jpeg', quality);
 }
 
