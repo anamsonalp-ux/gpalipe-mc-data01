@@ -160,6 +160,15 @@ export function AuthGate({ children }: AuthGateProps) {
   return (
     <div id="login">
       <form className="card auth-panel" onSubmit={handleSubmit}>
+        {mode === 'login' && (
+          <img
+            className="welcome-poster"
+            src="/welcome-poster.jpeg"
+            width={992}
+            height={1080}
+            alt="Mendi Central 2027 campaign shirt featuring Gibson Alungi Palipe"
+          />
+        )}
         <h1>{copy.title}</h1>
         <p>{copy.subtitle}</p>
 
