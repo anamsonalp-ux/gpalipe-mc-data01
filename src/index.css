@@ -555,7 +555,7 @@ body {
 
 .voter {
   display: grid;
-  grid-template-columns: 48px 1fr auto;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
   width: 100%;
@@ -582,9 +582,9 @@ body {
 }
 
 .av {
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
+  width: 96px;
+  height: 96px;
+  border-radius: 14px;
   display: grid;
   place-items: center;
   font-weight: 800;
@@ -592,6 +592,11 @@ body {
   color: var(--brand-strong);
   overflow: hidden;
   box-shadow: inset 0 1px 1px rgba(255,255,255,0.2);
+}
+
+.voter > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .voter small {
@@ -621,7 +626,7 @@ body {
 }
 
 .av.photo {
-  object-fit: cover;
+  object-fit: contain;
   background: var(--soft);
 }
 
@@ -630,16 +635,18 @@ body {
 }
 
 .av.big {
-  width: 96px;
-  height: 96px;
+  width: min(100%, 360px);
+  height: auto;
+  aspect-ratio: 1;
   flex: none;
   font-size: 28px;
 }
 
 .vhead {
   display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 16px;
-  align-items: center;
   margin-bottom: 16px;
 }
 
@@ -794,6 +801,21 @@ label.btn {
 }
 
 @media (max-width: 560px) {
+  .voter {
+    grid-template-columns: 80px minmax(0, 1fr);
+    gap: 8px 12px;
+  }
+
+  .voter .av {
+    width: 80px;
+    height: 80px;
+    grid-row: span 2;
+  }
+
+  .voter .badge {
+    justify-self: start;
+  }
+
   .drow {
     grid-template-columns: 110px 1fr 40px;
   }
