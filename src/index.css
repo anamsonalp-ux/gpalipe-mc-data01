@@ -808,3 +808,11 @@ label.btn {
     transition: width 0.6s ease;
   }
 }
+
+.welcome-poster {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 auto 1rem;
+  border-radius: 0.75rem;
+}
