@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { logout, type User } from '@netlify/identity';
 import { createSupabaseInstance, getStoredSupabaseConfig, type Voter } from './lib/supabase';
+import { CameraCaptureModal } from './components/CameraCaptureModal';
 import { UserManagementModal } from './components/UserManagementModal';
 import {
   compressImage,
@@ -561,6 +562,8 @@ function VoterDialog({
   onDelete: () => void;
   onToast: (m: string) => void;
 }) {
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [photoSaving, setPhotoSaving] = useState(false);
   const hasPhoto = usePhoto(voter.id) !== null;
   const ref = useRef<HTMLDialogElement>(null);
   const [editing, setEditing] = useState(false);
@@ -573,6 +576,18 @@ function VoterDialog({
     if (d && !d.open) d.showModal();
   }, []);
   useEffect(() => setNotes(voter.notes ?? ''), [voter.id, voter.notes]);
+
+  const savePhoto = async (readPhoto: () => Promise<string>) => {
+    setPhotoSaving(true);
+    try {
+      const saved = await saveVoterPhoto(voter.id!, await readPhoto());
+      onToast(saved ? 'Photo saved' : 'Photo kept on this device and will upload when online');
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : 'Could not save the photo.');
+    } finally {
+      setPhotoSaving(false);
+    }
+  };
 
   const saveDetails = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -621,23 +636,27 @@ function VoterDialog({
               <input
                 type="file"
                 accept="image/*"
+                disabled={photoSaving}
                 hidden
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   e.target.value = '';
                   if (!file) return;
-                  try {
-                    const data = await fileToPhoto(file);
-                    const ok = await saveVoterPhoto(voter.id!, data);
-                    onToast(ok ? 'Photo saved' : 'Photo kept on this device and will upload when online');
-                  } catch (err) {
-                    onToast(err instanceof Error ? err.message : 'Could not save the photo.');
-                  }
+                  await savePhoto(() => fileToPhoto(file));
                 }}
               />
             </label>
+            <button className="btn ghost small" disabled={photoSaving} onClick={() => setCameraOpen(true)}>
+              Take photo
+            </button>
+            {cameraOpen && (
+              <CameraCaptureModal
+                onClose={() => setCameraOpen(false)}
+                onCapture={(photo) => void savePhoto(async () => photo)}
+              />
+            )}
             {hasPhoto && (
-              <button className="btn ghost small" onClick={() => deleteVoterPhoto(voter.id!)}>
+              <button className="btn ghost small" disabled={photoSaving} onClick={() => deleteVoterPhoto(voter.id!)}>
                 Remove
               </button>
             )}
@@ -722,6 +741,7 @@ function AddVoter({
   const [village, setVillage] = useState('');
   const [status, setStatus] = useState<Status>('Supporter');
   const [notes, setNotes] = useState('');
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -786,6 +806,18 @@ function AddVoter({
                   }}
                 />
               </label>
+              <button type="button" className="btn ghost small" onClick={() => setCameraOpen(true)}>
+                Take photo
+              </button>
+              {cameraOpen && (
+                <CameraCaptureModal
+                  onClose={() => setCameraOpen(false)}
+                  onCapture={(captured) => {
+                    setPhoto(captured);
+                    setPhotoError('');
+                  }}
+                />
+              )}
               {photo && (
                 <button type="button" className="btn ghost small" onClick={() => setPhoto(null)}>
                   Remove

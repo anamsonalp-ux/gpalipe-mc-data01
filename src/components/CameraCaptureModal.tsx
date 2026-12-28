@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Camera, RefreshCw, X, Check, Image as ImageIcon, AlertTriangle, SwitchCamera } from 'lucide-react';
 import { compressImage } from '../lib/photoStorage';
 
@@ -20,6 +21,11 @@ export function CameraCaptureModal({
   const [error, setError] = useState<string | null>(null);
   const [loadingCamera, setLoadingCamera] = useState(false);
   const [hasMultipleCameras, setHasMultipleCameras] = useState(false);
+
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (isOpen && !dialogRef.current?.open) dialogRef.current?.showModal();
+  }, [isOpen]);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -229,7 +235,17 @@ export function CameraCaptureModal({
 
   if (!isOpen) return null;
 
-  return (
+  return createPortal(
+    <dialog
+      ref={dialogRef}
+      aria-label="Voter camera"
+      className="fixed inset-0 m-0 h-full w-full max-h-none max-w-none bg-transparent p-0"
+      onCancel={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        handleClose();
+      }}
+    >
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
       <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
         {/* Header */}
@@ -383,6 +399,7 @@ export function CameraCaptureModal({
               <button
                 type="button"
                 onClick={takeSnapshot}
+                aria-label="Capture photo"
                 disabled={loadingCamera || !!error}
                 className="w-16 h-16 rounded-full bg-white hover:bg-slate-100 active:scale-95 flex items-center justify-center p-1.5 shadow-xl transition-all cursor-pointer disabled:opacity-50"
               >
@@ -405,5 +422,7 @@ export function CameraCaptureModal({
         </div>
       </div>
     </div>
+    </dialog>,
+    document.body,
   );
 }
