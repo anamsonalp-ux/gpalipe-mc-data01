@@ -229,13 +229,16 @@ export default function App({ user }: { user: User }) {
     const { error } = await supabase
       .from('voters')
       .update({ ...patch, updated_at: new Date().toISOString() })
-      .eq('id', id);
+      .eq('id', id)
+      .select('id')
+      .single();
     if (error) {
       showToast(`Could not save: ${error.message}`);
-      return;
+      return false;
     }
     setVoters((list) => list.map((v) => (v.id === id ? { ...v, ...patch } : v)));
     showToast(message);
+    return true;
   };
 
   const deleteVoter = async (id: Voter['id']) => {
@@ -341,6 +344,8 @@ export default function App({ user }: { user: User }) {
       {selected && (
         <VoterDialog
           voter={selected}
+          wards={wardNames}
+          onEdit={(details) => updateVoter(selected.id, details, 'Voter details saved')}
           onClose={() => setSelectedId(null)}
           onStatus={(s) => updateVoter(selected.id!, { support_status: s }, `Preference saved: ${LABEL[s]}`)}
           onNotes={(n) => updateVoter(selected.id!, { notes: n }, 'Notes saved')}
@@ -539,6 +544,8 @@ function VoterList({
 
 function VoterDialog({
   voter,
+  wards,
+  onEdit,
   onClose,
   onStatus,
   onNotes,
@@ -546,6 +553,8 @@ function VoterDialog({
   onToast,
 }: {
   voter: Voter;
+  wards: string[];
+  onEdit: (details: Pick<Voter, 'full_name' | 'phone' | 'ward' | 'village'>) => Promise<boolean>;
   onClose: () => void;
   onStatus: (s: Status) => void;
   onNotes: (n: string) => void;
@@ -554,6 +563,9 @@ function VoterDialog({
 }) {
   const hasPhoto = usePhoto(voter.id) !== null;
   const ref = useRef<HTMLDialogElement>(null);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState('');
   const [notes, setNotes] = useState(voter.notes ?? '');
 
   useEffect(() => {
@@ -562,8 +574,43 @@ function VoterDialog({
   }, []);
   useEffect(() => setNotes(voter.notes ?? ''), [voter.id, voter.notes]);
 
+  const saveDetails = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving) return;
+    const fields = new FormData(event.currentTarget);
+    const fullName = String(fields.get('full_name')).trim();
+    if (!fullName) {
+      setEditError('Enter the voter’s full name.');
+      return;
+    }
+
+    setSaving(true);
+    setEditError('');
+    try {
+      const saved = await onEdit({
+        full_name: fullName,
+        phone: String(fields.get('phone')).trim(),
+        ward: String(fields.get('ward')),
+        village: String(fields.get('village')).trim(),
+      });
+      if (saved) setEditing(false);
+      else setEditError('Could not save voter details. Try again.');
+    } catch {
+      setEditError('Could not save voter details. Try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
+    <dialog ref={ref} onClose={onClose}
+      onCancel={(e) => {
+        if (editing) {
+          e.preventDefault();
+          if (!saving) setEditing(false);
+        }
+      }}
+      onClick={(e) => !editing && e.target === ref.current && onClose()}>
       <div className="vhead">
         <VoterPhoto id={voter.id} name={voter.full_name} big />
         <div>
@@ -597,35 +644,65 @@ function VoterDialog({
           </div>
         </div>
       </div>
-      <dl>
-        <dt>Ward</dt>
-        <dd>{canon(voter.ward) || '-'}</dd>
-        <dt>Village</dt>
-        <dd>{voter.village || '-'}</dd>
-        <dt>Phone</dt>
-        <dd>{voter.phone || 'Not given'}</dd>
-      </dl>
-      <b>Preference</b>
-      <div className="prefs">
-        {STATUSES.map((s) => (
-          <button key={s} aria-pressed={voter.support_status === s} onClick={() => onStatus(s)}>
-            {LABEL[s]}
-          </button>
-        ))}
-      </div>
-      <label htmlFor="vn">Notes</label>
-      <textarea id="vn" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
-      <div className="row">
-        <button className="btn" onClick={() => onNotes(notes.trim())}>
-          Save notes
-        </button>
-        <button className="btn ghost" onClick={onClose}>
-          Close
-        </button>
-        <button className="btn ghost danger" onClick={onDelete}>
-          Delete
-        </button>
-      </div>
+      {editing ? (
+        <form onSubmit={saveDetails}>
+          <fieldset className="grid2" disabled={saving}>
+            <label>Full name<input name="full_name" defaultValue={voter.full_name} required autoFocus /></label>
+            <label>Phone<input name="phone" type="tel" defaultValue={voter.phone ?? ''} /></label>
+            <label>
+              Ward
+              <select name="ward" defaultValue={voter.ward}>
+                {!wards.includes(voter.ward) && <option value={voter.ward}>{voter.ward || 'No ward'}</option>}
+                {wards.map((ward) => <option key={ward}>{ward}</option>)}
+              </select>
+            </label>
+            <label>Village<input name="village" defaultValue={voter.village ?? ''} /></label>
+          </fieldset>
+          {editError && <p role="alert">{editError}</p>}
+          <div className="row">
+            <button className="btn" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save details'}</button>
+            <button className="btn ghost" type="button" disabled={saving} onClick={() => setEditing(false)}>Cancel</button>
+          </div>
+        </form>
+      ) : (
+        <>
+          <div className="row">
+            <button className="btn ghost" onClick={() => {
+              setEditError('');
+              setEditing(true);
+            }}>Edit details</button>
+          </div>
+          <dl>
+            <dt>Ward</dt>
+            <dd>{canon(voter.ward) || '-'}</dd>
+            <dt>Village</dt>
+            <dd>{voter.village || '-'}</dd>
+            <dt>Phone</dt>
+            <dd>{voter.phone || 'Not given'}</dd>
+          </dl>
+          <b>Preference</b>
+          <div className="prefs">
+            {STATUSES.map((s) => (
+              <button key={s} aria-pressed={voter.support_status === s} onClick={() => onStatus(s)}>
+                {LABEL[s]}
+              </button>
+            ))}
+          </div>
+          <label htmlFor="vn">Notes</label>
+          <textarea id="vn" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
+          <div className="row">
+            <button className="btn" onClick={() => onNotes(notes.trim())}>
+              Save notes
+            </button>
+            <button className="btn ghost" onClick={onClose}>
+              Close
+            </button>
+            <button className="btn ghost danger" onClick={onDelete}>
+              Delete
+            </button>
+          </div>
+        </>
+      )}
     </dialog>
   );
 }
