@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { logout, type User } from '@netlify/identity';
 import { createSupabaseInstance, getStoredSupabaseConfig, type Voter } from './lib/supabase';
+import { CameraCaptureModal } from './components/CameraCaptureModal';
 import { UserManagementModal } from './components/UserManagementModal';
 import {
   compressImage,
@@ -232,10 +233,11 @@ export default function App({ user }: { user: User }) {
       .eq('id', id);
     if (error) {
       showToast(`Could not save: ${error.message}`);
-      return;
+      return false;
     }
     setVoters((list) => list.map((v) => (v.id === id ? { ...v, ...patch } : v)));
     showToast(message);
+    return true;
   };
 
   const deleteVoter = async (id: Voter['id']) => {
@@ -340,7 +342,10 @@ export default function App({ user }: { user: User }) {
 
       {selected && (
         <VoterDialog
+          key={selected.id}
           voter={selected}
+          wards={wardNames}
+          onEdit={(patch) => updateVoter(selected.id!, patch, 'Voter details saved')}
           onClose={() => setSelectedId(null)}
           onStatus={(s) => updateVoter(selected.id!, { support_status: s }, `Preference saved: ${LABEL[s]}`)}
           onNotes={(n) => updateVoter(selected.id!, { notes: n }, 'Notes saved')}
@@ -539,6 +544,8 @@ function VoterList({
 
 function VoterDialog({
   voter,
+  wards,
+  onEdit,
   onClose,
   onStatus,
   onNotes,
@@ -546,6 +553,8 @@ function VoterDialog({
   onToast,
 }: {
   voter: Voter;
+  wards: string[];
+  onEdit: (patch: Partial<Voter>) => Promise<boolean>;
   onClose: () => void;
   onStatus: (s: Status) => void;
   onNotes: (n: string) => void;
@@ -554,6 +563,52 @@ function VoterDialog({
 }) {
   const hasPhoto = usePhoto(voter.id) !== null;
   const ref = useRef<HTMLDialogElement>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState('');
+  const currentWard = canon(voter.ward);
+
+  const submitEdit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const fullName = String(fields.get('full_name')).trim();
+    if (!fullName) {
+      setEditError('Enter the voter’s full name.');
+      return;
+    }
+    setSaving(true);
+    setEditError('');
+    try {
+      const saved = await onEdit({
+        full_name: fullName,
+        phone: String(fields.get('phone')).trim(),
+        ward: String(fields.get('ward')),
+        village: String(fields.get('village')).trim(),
+      });
+      if (saved) setEditing(false);
+      else setEditError('Could not save voter details. Try again.');
+    } catch {
+      setEditError('Could not save voter details. Try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const savePhoto = async (source: string | File) => {
+    setPhotoBusy(true);
+    try {
+      const data = typeof source === 'string' ? source : await fileToPhoto(source);
+      const ok = await saveVoterPhoto(voter.id!, data);
+      onToast(ok ? 'Photo saved' : 'Photo kept on this device and will upload when online');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not save the photo.');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
   const [notes, setNotes] = useState(voter.notes ?? '');
 
   useEffect(() => {
@@ -563,69 +618,117 @@ function VoterDialog({
   useEffect(() => setNotes(voter.notes ?? ''), [voter.id, voter.notes]);
 
   return (
-    <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
-      <div className="vhead">
-        <VoterPhoto id={voter.id} name={voter.full_name} big />
-        <div>
-          <h2>{voter.full_name}</h2>
-          <div className="row tight">
-            <label className="btn ghost small">
-              {hasPhoto ? 'Change photo' : 'Add photo'}
-              <input
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (!file) return;
-                  try {
-                    const data = await fileToPhoto(file);
-                    const ok = await saveVoterPhoto(voter.id!, data);
-                    onToast(ok ? 'Photo saved' : 'Photo kept on this device and will upload when online');
-                  } catch (err) {
-                    onToast(err instanceof Error ? err.message : 'Could not save the photo.');
-                  }
-                }}
-              />
-            </label>
-            {hasPhoto && (
-              <button className="btn ghost small" onClick={() => deleteVoterPhoto(voter.id!)}>
-                Remove
+    <dialog ref={ref} aria-labelledby="voter-title" onClose={onClose}
+      onCancel={(event) => {
+        if (!cameraOpen) return;
+        event.preventDefault();
+        setCameraOpen(false);
+      }}
+      onClick={(e) => e.target === ref.current && onClose()}>
+      <div inert={cameraOpen}>
+        <div className="vhead">
+          <VoterPhoto id={voter.id} name={voter.full_name} big />
+          <div>
+            <h2 id="voter-title">{voter.full_name}</h2>
+            <div className="row tight">
+              <label className="btn ghost small">
+                {hasPhoto ? 'Change photo' : 'Add photo'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={photoBusy}
+                  hidden
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) await savePhoto(file);
+                  }}
+                />
+              </label>
+              <button type="button" className="btn ghost small" disabled={photoBusy} onClick={() => setCameraOpen(true)}>
+                Take photo
               </button>
-            )}
+              {hasPhoto && (
+                <button className="btn ghost small" disabled={photoBusy} onClick={() => deleteVoterPhoto(voter.id!)}>
+                  Remove
+                </button>
+              )}
+            </div>
           </div>
         </div>
-      </div>
-      <dl>
-        <dt>Ward</dt>
-        <dd>{canon(voter.ward) || '-'}</dd>
-        <dt>Village</dt>
-        <dd>{voter.village || '-'}</dd>
-        <dt>Phone</dt>
-        <dd>{voter.phone || 'Not given'}</dd>
-      </dl>
-      <b>Preference</b>
-      <div className="prefs">
-        {STATUSES.map((s) => (
-          <button key={s} aria-pressed={voter.support_status === s} onClick={() => onStatus(s)}>
-            {LABEL[s]}
+        {editing ? (
+          <form onSubmit={submitEdit}>
+            <fieldset disabled={saving}>
+              <div className="grid2">
+                <div>
+                  <label htmlFor="edit-name">Full name</label>
+                  <input id="edit-name" name="full_name" defaultValue={voter.full_name} required autoFocus />
+                </div>
+                <div>
+                  <label htmlFor="edit-phone">Phone</label>
+                  <input id="edit-phone" name="phone" type="tel" defaultValue={voter.phone ?? ''} />
+                </div>
+                <div>
+                  <label htmlFor="edit-ward">Ward</label>
+                  <select id="edit-ward" name="ward" defaultValue={voter.ward ?? ''}>
+                    <option value="">Select a ward</option>
+                    {currentWard && voter.ward !== currentWard && <option value={voter.ward}>{currentWard} (current)</option>}
+                    {wards.map((ward) => <option key={ward}>{ward}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="edit-village">Village</label>
+                  <input id="edit-village" name="village" defaultValue={voter.village ?? ''} />
+                </div>
+              </div>
+              {editError && <p role="alert">{editError}</p>}
+              <div className="row">
+                <button className="btn" type="submit">{saving ? 'Saving…' : 'Save changes'}</button>
+                <button className="btn ghost" type="button" onClick={() => setEditing(false)}>Cancel</button>
+              </div>
+            </fieldset>
+          </form>
+        ) : (
+        <>
+        <dl>
+          <dt>Ward</dt>
+          <dd>{canon(voter.ward) || '-'}</dd>
+          <dt>Village</dt>
+          <dd>{voter.village || '-'}</dd>
+          <dt>Phone</dt>
+          <dd>{voter.phone || 'Not given'}</dd>
+        </dl>
+        <b>Preference</b>
+        <div className="prefs">
+          {STATUSES.map((s) => (
+            <button key={s} aria-pressed={voter.support_status === s} onClick={() => onStatus(s)}>
+              {LABEL[s]}
+            </button>
+          ))}
+        </div>
+        <label htmlFor="vn">Notes</label>
+        <textarea id="vn" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <div className="row">
+          <button className="btn" onClick={() => onNotes(notes.trim())}>
+            Save notes
           </button>
-        ))}
+          <button className="btn ghost" onClick={() => {
+            setEditError('');
+            setEditing(true);
+          }}>
+            Edit details
+          </button>
+          <button className="btn ghost" onClick={onClose}>
+            Close
+          </button>
+          <button className="btn ghost danger" onClick={onDelete}>
+            Delete
+          </button>
+        </div>
+        </>
+        )}
       </div>
-      <label htmlFor="vn">Notes</label>
-      <textarea id="vn" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
-      <div className="row">
-        <button className="btn" onClick={() => onNotes(notes.trim())}>
-          Save notes
-        </button>
-        <button className="btn ghost" onClick={onClose}>
-          Close
-        </button>
-        <button className="btn ghost danger" onClick={onDelete}>
-          Delete
-        </button>
-      </div>
+      {cameraOpen && <CameraCaptureModal onClose={() => setCameraOpen(false)} onCapture={savePhoto} />}
     </dialog>
   );
 }
@@ -646,6 +749,7 @@ function AddVoter({
   const [status, setStatus] = useState<Status>('Supporter');
   const [notes, setNotes] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -709,6 +813,9 @@ function AddVoter({
                   }}
                 />
               </label>
+              <button type="button" className="btn ghost small" disabled={saving} onClick={() => setCameraOpen(true)}>
+                Take photo
+              </button>
               {photo && (
                 <button type="button" className="btn ghost small" onClick={() => setPhoto(null)}>
                   Remove
@@ -758,6 +865,15 @@ function AddVoter({
           {saving ? 'Saving…' : 'Save voter'}
         </button>
       </form>
+      {cameraOpen && (
+        <CameraCaptureModal
+          onClose={() => setCameraOpen(false)}
+          onCapture={(data) => {
+            setPhoto(data);
+            setPhotoError('');
+          }}
+        />
+      )}
     </section>
   );
 }
