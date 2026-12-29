@@ -555,7 +555,7 @@ body {
 
 .voter {
   display: grid;
-  grid-template-columns: 48px 1fr auto;
+  grid-template-columns: 60px minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
   width: 100%;
@@ -582,8 +582,8 @@ body {
 }
 
 .av {
-  width: 46px;
-  height: 46px;
+  width: 60px;
+  height: 60px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -630,14 +630,16 @@ body {
 }
 
 .av.big {
-  width: 96px;
-  height: 96px;
+  width: clamp(120px, 32vw, 176px);
+  height: clamp(120px, 32vw, 176px);
+  border-radius: 18px;
   flex: none;
   font-size: 28px;
 }
 
 .vhead {
   display: flex;
+  flex-wrap: wrap;
   gap: 16px;
   align-items: center;
   margin-bottom: 16px;

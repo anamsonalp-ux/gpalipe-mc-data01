@@ -15,7 +15,7 @@ export function CameraCaptureModal({
   onCapture,
   onPhotoCaptured,
 }: CameraCaptureModalProps) {
-  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('environment');
   const [capturedPreview, setCapturedPreview] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingCamera, setLoadingCamera] = useState(false);
@@ -170,7 +170,7 @@ export function CameraCaptureModal({
 
   // Capture frame from live video
   const takeSnapshot = () => {
-    if (!videoRef.current) return;
+    if (!videoRef.current?.videoWidth) return;
     try {
       const dataUrl = compressImage(videoRef.current, 0.85);
       setCapturedPreview(dataUrl);
@@ -198,13 +198,26 @@ export function CameraCaptureModal({
     const file = e.target.files?.[0];
     if (!file) return;
 
+    const requestId = cameraRequestRef.current;
+    const showFileError = () => {
+      if (requestId !== cameraRequestRef.current) return;
+      stopCamera();
+      setLoadingCamera(false);
+      setError('Could not read this image. Choose another photo or retry the camera.');
+    };
     const reader = new FileReader();
+    reader.onerror = showFileError;
     reader.onload = (event) => {
       const img = new Image();
+      img.onerror = showFileError;
       img.onload = () => {
-        const compressed = compressImage(img, 0.85);
-        setCapturedPreview(compressed);
-        stopCamera();
+        if (requestId !== cameraRequestRef.current) return;
+        try {
+          setCapturedPreview(compressImage(img, 0.85));
+          stopCamera();
+        } catch {
+          showFileError();
+        }
       };
       img.src = event.target?.result as string;
     };
@@ -231,7 +244,8 @@ export function CameraCaptureModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-      <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
+      <div role="dialog" aria-label="Voter camera"
+        className="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full overflow-y-auto shadow-2xl flex flex-col max-h-[92vh]">
         {/* Header */}
         <div className="p-4 bg-slate-800 border-b border-slate-700 flex items-center justify-between text-white">
           <div className="flex items-center gap-2">
@@ -244,6 +258,8 @@ export function CameraCaptureModal({
           </div>
           <button
             type="button"
+            aria-label="Close camera"
+            autoFocus
             onClick={handleClose}
             className="p-1.5 rounded-full hover:bg-slate-700 text-slate-400 hover:text-white transition-colors cursor-pointer"
           >
@@ -382,6 +398,7 @@ export function CameraCaptureModal({
               {/* Shutter Button */}
               <button
                 type="button"
+                aria-label="Capture photo"
                 onClick={takeSnapshot}
                 disabled={loadingCamera || !!error}
                 className="w-16 h-16 rounded-full bg-white hover:bg-slate-100 active:scale-95 flex items-center justify-center p-1.5 shadow-xl transition-all cursor-pointer disabled:opacity-50"
